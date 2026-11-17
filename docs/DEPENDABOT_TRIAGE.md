@@ -1,7 +1,16 @@
 # Dependabot triage (industrial harden)
 
-**Updated:** 2026-10-02  
+**Updated:** 2026-11-18  
 **Rule:** no kitchen-sink merges — only bumps that keep CI green and reduce risk.
+
+## Closed on Experimental + pin (2026-11-18) — Security checks cargo-audit
+
+| Item | Action |
+|------|--------|
+| `RUSTSEC-2026-0387` crypto-bigint | Bumped **k256 0.13 → 0.14** (crypto-bigint 0.7.11); ECDSA API: `normalize_s()` / `to_sec1_point` |
+| `RUSTSEC-2026-0382` rustls-webpki 0.103.x | Bumped **rustls-webpki → 0.103.17** (via rustls 0.23.46) |
+| rustls / libz-sys / quinn / zstd-sys | Patched to advisory floors |
+| libp2p transitive (hickory/gossipsub/quic/rendezvous/webpki-roots) | Scoped ignores in `.cargo/audit.toml` + workflow; clear via libp2p ≥0.57 wave |
 
 ## Closed on Experimental + pin (2026-10-02)
 
