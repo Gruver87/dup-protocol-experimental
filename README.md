@@ -1,3 +1,9 @@
+<p align="center">
+  <a href="https://github.com/Gruver87">
+    <img src="https://raw.githubusercontent.com/Gruver87/Gruver87/main/assets/card-dup-protocol-experimental.png" alt="dup-protocol-experimental — Next-Epoch Consensus & EVM Frontier" width="880" />
+  </a>
+</p>
+
 # DUP Protocol — Experimental (DUP Labs)
 
 ![DUP Protocol Experimental — DUP Labs R&D sandbox](docs/assets/repo-banner.svg)
