@@ -144,12 +144,12 @@ class AdapterValidatorRegistry:
         validators = getattr(engine, "validators", None) or {}
         if isinstance(validators, dict):
             for addr, v in validators.items():
-                vid = str(getattr(v, "address", addr) or addr)
+                vid = str(getattr(v, "address", addr) or addr).strip().lower()
                 if vid in seen:
                     continue
                 seen.add(vid)
                 active = bool(getattr(v, "is_active", True))
-                if allow is not None and vid.lower() not in allow:
+                if allow is not None and vid not in allow:
                     active = False
                 out.append(
                     ValidatorInfo(
@@ -171,7 +171,7 @@ class AdapterValidatorRegistry:
             if not vid:
                 return None
             return ValidatorInfo(
-                validator_id=vid,
+                validator_id=vid.strip().lower(),
                 stake=raw.get("stake", 0) or 0,
                 pubkey=str(raw.get("public_key") or raw.get("pubkey") or ""),
                 active=bool(raw.get("is_active", raw.get("active", True))),
@@ -181,7 +181,7 @@ class AdapterValidatorRegistry:
         if not vid:
             return None
         return ValidatorInfo(
-            validator_id=vid,
+            validator_id=vid.strip().lower(),
             stake=getattr(raw, "stake", 0) or 0,
             pubkey=str(getattr(raw, "public_key", "") or ""),
             active=bool(getattr(raw, "is_active", True)),

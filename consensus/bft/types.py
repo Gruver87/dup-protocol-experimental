@@ -75,9 +75,9 @@ class ValidatorSetSnapshot:
         object.__setattr__(self, "validators", tuple(self.validators or ()))
 
     def get(self, validator_id: str) -> Optional[ValidatorInfo]:
-        want = str(validator_id or "").strip()
+        want = str(validator_id or "").strip().lower()
         for v in self.validators:
-            if v.validator_id == want:
+            if str(v.validator_id or "").strip().lower() == want:
                 return v
         return None
 

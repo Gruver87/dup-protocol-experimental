@@ -56,3 +56,10 @@ canonical attestation + native verify) remains a follow-up.
 - Unit: disarmed ⇒ never `quorum_live`
 - Live mesh: ProofPack e2e can reach `status=finalized` with `finality=quorum_live`
 - EVIDENCE_MATRIX / CHANGELOG note interim prevote-QC policy
+
+## Live evidence (2026-12-11)
+
+- `/status` on :18180–:18182: `finality_quorum_live=true`, `finality_detail=quorum_certificate_reached`
+- `e2e_dup_commit_mesh.ps1 -Enqueue -RequireFinalized` → `status=finalized` `finality=quorum_live`
+- `probe_prod_mesh.ps1 -Quick` → `RESULT: OK`
+- **Not** 48h soak / **not** PASS claim

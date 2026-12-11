@@ -456,24 +456,46 @@ class ConsensusAdapter:
                 self._fail_closed_double_vote(validator_addr, block_hash, slot_n)
                 return False
 
-        ok = self.engine.attest(validator_addr, slot_n, block_hash)
-        if not ok:
-            return False
-
-        if self.validator_registry:
-            self.validator_registry.record_vote(validator_addr)
-
+        # ADR 0007-D: RoundSM prevote QC must not be gated on ConsensusEngine
+        # membership (KeepVolumes / casing can miss peers that P2P already verified).
         vote = self._build_prevote(validator_addr, block_hash, slot_n)
         # Side-effect port emits bus event (no direct bus / no P2P)
         self._side_effect_port.on_attestation(vote)
         outcome = self.submit_vote(vote)
+        if not bool(getattr(outcome, "ok", False)):
+            logger.info(
+                "[Consensus] RoundSM submit_vote refused reason=%s validator=%s "
+                "round=%s hash=%s…",
+                getattr(outcome, "reason_code", ""),
+                str(validator_addr or "")[:18],
+                getattr(getattr(vote, "round_id", None), "key", lambda: "?")(),
+                str(block_hash or "")[:12],
+            )
         if outcome.status.value == "locked":
             return False
-        # ADR 0007-D interim finalize floor (armed + prevote QC only)
+
+        ok = self.engine.attest(validator_addr, slot_n, block_hash)
+        if not ok:
+            logger.debug(
+                "[Consensus] engine.attest refused validator=%s slot=%s "
+                "(RoundSM vote retained)",
+                str(validator_addr or "")[:18],
+                slot_n,
+            )
+        elif self.validator_registry:
+            self.validator_registry.record_vote(validator_addr)
+
+        # ADR 0007-D interim finalize floor (armed + prevote QC; late peers OK)
         if bool(getattr(self.config, "finality_quorum_live", False)):
             try:
                 self._round_state.arm_quorum_live(True)
                 self._round_state.finalize_from_prevote_qc(str(block_hash or ""))
+                # Retry recent tips so peer votes arriving after tip advance still QC
+                recent = list(
+                    getattr(self._round_state, "_attest_by_block", {}).keys()
+                )[-12:]
+                for hh in recent:
+                    self._round_state.finalize_from_prevote_qc(str(hh or ""))
             except Exception as exc:
                 logger.warning("finalize_from_prevote_qc failed: %s", exc)
         return True
@@ -505,21 +527,20 @@ class ConsensusAdapter:
             )
         height = int(height)
         phase = self._round_state.round_phase(self._round_state.current_round())
-        if (
-            self._round_state.current_round().height != height
-            or phase is RoundPhase.FINALIZE
-            or phase is RoundPhase.LOCKED
-        ):
+        cur_h = int(self._round_state.current_round().height)
+        # ADR 0007-D: do not re-open the same height after FINALIZE — that clears
+        # _votes and previously overwrote a reached prevote QC with pending.
+        if cur_h != height or phase is RoundPhase.LOCKED:
             proposer = self.select_proposer() or ""
             self._round_state.open_round(height, expected_proposer=proposer)
         self._round_state.add_block(
             BlockRef(height=height, block_hash=str(block_hash or ""), parent_hash="")
         )
         return Vote(
-            validator_id=str(validator_addr or ""),
+            validator_id=str(validator_addr or "").strip().lower(),
             vote_type=VoteType.PREVOTE,
             round_id=self._round_state.current_round(),
-            block_hash=str(block_hash or ""),
+            block_hash=str(block_hash or "").strip().lower().replace("0x", ""),
             slot=int(slot_n),
             verified=True,
         )

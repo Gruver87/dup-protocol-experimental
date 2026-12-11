@@ -7577,30 +7577,46 @@ class P2PNode:
         """Gossip signed attestation after local consensus.attest()."""
         if not self.validator_keys or not isinstance(att_data, dict):
             return
-        validator = att_data.get("validator", "")
-        block_hash = att_data.get("target_hash") or att_data.get("block_hash", "")
-        if validator != self.validator_keys.get_address() or not block_hash:
+        validator = str(att_data.get("validator", "") or "").strip().lower()
+        block_hash = str(
+            att_data.get("target_hash") or att_data.get("block_hash", "") or ""
+        ).strip()
+        our = str(self.validator_keys.get_address() or "").strip().lower()
+        # Case-insensitive: RoundSM lowercases validator_id; wallet may checksum.
+        if not our or validator != our or not block_hash:
             return
         blk = None
         if self.blockchain is not None and hasattr(self.blockchain, "get_block_by_hash"):
-            try:
-                blk = self.blockchain.get_block_by_hash(block_hash)
-            except Exception as exc:
-                logger.warning(
-                    "[P2P] get_block_by_hash failed for attestation gossip: %s",
-                    exc,
-                )
-                blk = None
+            hh = block_hash.lower().replace("0x", "")
+            for candidate in (block_hash, hh, f"0x{hh}"):
+                try:
+                    blk = self.blockchain.get_block_by_hash(candidate)
+                except Exception as exc:
+                    logger.warning(
+                        "[P2P] get_block_by_hash failed for attestation gossip: %s",
+                        exc,
+                    )
+                    blk = None
+                if isinstance(blk, dict):
+                    break
         if not isinstance(blk, dict):
             # Do not gossip an attestation whose target header is unknown —
             # signing against live tip painted target_height≠header height.
+            logger.info(
+                "[P2P] attestation gossip skipped — unknown target hash=%s…",
+                block_hash[:16],
+            )
             return
         number = blk.get("height", blk.get("number"))
         try:
             number = int(number)
         except (TypeError, ValueError):
             return
-        block_data = {"hash": str(blk.get("hash") or block_hash), "number": number}
+        # Prefer canonical header hash so peer verify/bind matches storage.
+        block_data = {
+            "hash": str(blk.get("hash") or block_hash),
+            "number": number,
+        }
         slot = att_data.get("slot", 0)
         try:
             signed = self.validator_keys.sign_attestation(block_data, slot)
@@ -7611,6 +7627,11 @@ class P2PNode:
         if self._loop and self._running:
             asyncio.run_coroutine_threadsafe(
                 self._relay_attestation(signed), self._loop
+            )
+        else:
+            logger.info(
+                "[P2P] attestation gossip deferred — loop not running validator=%s…",
+                our[:14],
             )
 
     def _on_local_block(self, block_data: Dict):

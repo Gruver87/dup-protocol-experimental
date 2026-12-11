@@ -120,20 +120,59 @@ class RoundStateMachine:
     def finalize_from_prevote_qc(self, block_hash: str) -> bool:
         """ADR 0007-D interim: when armed, prevote QC may advance finalize floor.
 
+        Counts PREVOTE stake for ``block_hash`` from ``_attest_by_block`` (survives
+        round open/clear) so mesh peers can accumulate ⅔ before tip moves.
         Does not invent peer Precommits. Returns True iff finalize advanced.
         """
         if not bool(getattr(self, "_quorum_live_armed", False)):
             return False
-        hh = str(block_hash or "").strip().lower()
+        hh = str(block_hash or "").strip().lower().replace("0x", "")
         if not hh:
             return False
         if self.is_finalized(hh):
             return True
-        qc = self.quorum_certificate(self._round, VoteType.PREVOTE)
-        if qc is None or not bool(getattr(qc, "reached", False)):
+        from consensus.bft.quorum import quorum_reached
+
+        snap = self._registry.snapshot()
+        total = int(snap.total_active_stake())
+        if total <= 0:
             return False
-        if str(getattr(qc, "block_hash", "") or "").strip().lower() != hh:
+        voted = 0
+        seen: set[str] = set()
+        for vote in list(self._attest_by_block.get(hh, []) or []):
+            if getattr(vote, "vote_type", None) is not VoteType.PREVOTE:
+                continue
+            vh = str(getattr(vote, "block_hash", "") or "").strip().lower().replace(
+                "0x", ""
+            )
+            if vh != hh:
+                continue
+            vid = str(getattr(vote, "validator_id", "") or "").strip().lower()
+            if not vid or vid in seen:
+                continue
+            info = snap.get(vid)
+            if info is None or not info.active or info.slashed:
+                continue
+            seen.add(vid)
+            voted += int(info.stake or 0)
+        if not quorum_reached(voted, total):
             return False
+        # Persist a reached prevote QC for honesty/status surfaces
+        ref = self._blocks.get(hh)
+        height = int(ref.height) if ref is not None else int(self._round.height)
+        rid = RoundId(
+            epoch=height // self._epoch_size,
+            height=height,
+            round=0,
+        )
+        self._qc[(rid.key(), VoteType.PREVOTE.value)] = QuorumCertificate(
+            round_id=rid,
+            vote_type=VoteType.PREVOTE,
+            block_hash=hh,
+            stake_voted=int(voted),
+            stake_total=int(total),
+            reached=True,
+        )
         out = self._finalize(hh)
         return bool(getattr(out, "ok", False))
 
@@ -370,7 +409,14 @@ class RoundStateMachine:
             vote_type=VoteType.PREVOTE,
             block_hash=block_hash,
         )
-        self._qc[(self._round.key(), VoteType.PREVOTE.value)] = cert
+        key = (self._round.key(), VoteType.PREVOTE.value)
+        prior = self._qc.get(key)
+        # Never downgrade a reached QC: post-finalize peer votes may open_round
+        # and clear _votes, which must not paint over live quorum honesty.
+        if cert.reached or prior is None or not bool(getattr(prior, "reached", False)):
+            self._qc[key] = cert
+        else:
+            cert = prior
         if not cert.reached:
             return RoundOutcome.accepted(
                 RoundPhase.PREVOTE,

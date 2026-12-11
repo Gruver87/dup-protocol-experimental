@@ -88,15 +88,23 @@ class ConsensusEngine:
 
     def attest(self, validator_addr: str, slot: int, block_hash: str) -> bool:
         """Attest a block as validator."""
-        if validator_addr not in self.validators:
+        addr = str(validator_addr or "").strip()
+        validator = self.validators.get(addr)
+        if validator is None:
+            # Mesh peer addresses may differ in checksum vs ceremony key casing.
+            want = addr.lower()
+            for key, val in self.validators.items():
+                if str(key or "").strip().lower() == want:
+                    validator = val
+                    addr = key
+                    break
+        if validator is None:
             return False
-
-        validator = self.validators[validator_addr]
         if not validator.is_active:
             return False
 
         validator.attestations += 1
-        self.attestations[slot].append(validator_addr)
+        self.attestations[slot].append(addr)
         return True
 
     def advance_slot(self) -> int:

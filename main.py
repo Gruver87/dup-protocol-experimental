@@ -480,9 +480,16 @@ class NodeOrchestrator:
                             config.miner_address = self.wallet.address
                         print(f"[Node] Wallet loaded from wallet.json (signing enabled): {self.wallet.address}")
                     elif _wdata.get("private_key") and _follower_node:
+                        # ADR 0007-D: followers still need ceremony ValidatorKeys for
+                        # prevote QC gossip. Ignoring private_key forced Wallet.create_new()
+                        # ephemeral keys → unknown_validator_vote and n=1 forever.
+                        self.wallet = Wallet.import_wallet(
+                            _wallet_path, allow_plaintext=True
+                        )
+                        config.signing_address = self.wallet.address
                         print(
-                            f"[Node] Follower node: wallet.json private_key ignored "
-                            f"(height={_chain_h_boot})"
+                            f"[Node] Follower attestation wallet loaded "
+                            f"(height={_chain_h_boot}): {self.wallet.address[:16]}…"
                         )
                     else:
                         _pk_env = _resolve_wallet_private_key()
@@ -539,9 +546,10 @@ class NodeOrchestrator:
                 raise RuntimeError(
                     f"Production mode requires wallet with private_key at: {_wallet_path}"
                 )
+            # Wallet should already be loaded above for attestation; keep honesty label.
             print(
-                f"[Node] Prod synced follower: wallet.json present (watch-only, "
-                f"height={_chain_h_boot})"
+                f"[Node] Prod synced follower: wallet.json present "
+                f"(attestation signing, height={_chain_h_boot})"
             )
         if _WALLET_AVAILABLE and self.wallet is None and not config.require_wallet_file:
             if config.miner_address and os.path.exists(_wallet_path):
