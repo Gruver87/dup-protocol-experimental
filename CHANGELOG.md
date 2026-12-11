@@ -5,7 +5,7 @@ All notable changes are documented here. Format based on [Keep a Changelog](http
 **Experimental tags:** `rd-X.Y.Z` on `main` (this repo).  
 **Industrial tags:** `v1.3.*` live in [`dup-protocol`](https://github.com/Gruver87/dup-protocol) — not this Releases page.
 
-**Current API wave:** `api_wave = 64` (check: `GET /status`)
+**Current API wave:** `api_wave = 64` (check: `GET /status`; unit pin `tests/unit/wave_expect.py`)
 
 Canonical language for this repository is **English**. Older inherited entries below may still mix Russian from the Hybrid fork history.
 
