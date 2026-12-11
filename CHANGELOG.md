@@ -5,7 +5,7 @@ All notable changes are documented here. Format based on [Keep a Changelog](http
 **Experimental tags:** `rd-X.Y.Z` on `main` (this repo).  
 **Industrial tags:** `v1.3.*` live in [`dup-protocol`](https://github.com/Gruver87/dup-protocol) — not this Releases page.
 
-**Current API wave:** `api_wave = 62` (check: `GET /status`)
+**Current API wave:** `api_wave = 64` (check: `GET /status`)
 
 Canonical language for this repository is **English**. Older inherited entries below may still mix Russian from the Hybrid fork history.
 
@@ -15,7 +15,8 @@ Canonical language for this repository is **English**. Older inherited entries b
 
 ### Experimental R&D
 
-- **ProofPack mempool enqueue (2026-12-11):** opt-in `feature_proofpack_tx` + `proofpack_tx_gas` (mesh JSON). `POST /proofpack/commit` with `enqueue_tx:true` (JWT admin) → operator-sponsored zero-value tx `data=proofpack.commitment.v1:<sha256>` → `tx_ref` + `tx_ref_status=mempool_pending`. Observation journal still default (public). EVM deploy exemption for ProofPack data prefix. `api_wave` → 63. Units `tests/unit/test_proofpack_tx.py`. **mempool_pending ≠ inclusion ≠ finality ≠ PASS**. **Not** soak / **not** mainnet.
+- **ProofPack tx inclusion resolve (2026-12-11):** `GET /proofpack/commit?commitment_sha256=` now returns journal `tx_ref` + live `tx` block via `resolve_commitment_tx` (`included` | `mempool_pending` | `unavailable`). Confirmations = tip−height+1 when included. **`finality: not_claimed` always** (no invent final). Data mismatch → unavailable. Apply path: ProofPack `data` stays **non-simple** (native simple refuses data) and `_run_evm_host_only` **no-ops** the commitment carrier — fixes `invalid_bytecode` / `evm_tx_not_supported` eviction. Live e2e `-Enqueue`: `included_height` observed (tip ~71531); probe **RESULT: OK**. `api_wave` → 64. **included ≠ finality ≠ PASS**. **Not** soak.
+- **ProofPack mempool enqueue (2026-12-11):** opt-in `feature_proofpack_tx` + `proofpack_tx_gas` (mesh JSON). `POST /proofpack/commit` with `enqueue_tx:true` (JWT admin) → operator-sponsored zero-value tx `data=proofpack.commitment.v1:<sha256>` → `tx_ref` + `tx_ref_status=mempool_pending`. Observation journal still default (public). EVM deploy exemption for ProofPack data prefix. `api_wave` → 63 (superseded by 64). Units `tests/unit/test_proofpack_tx.py`. **mempool_pending ≠ inclusion ≠ finality ≠ PASS**. **Not** soak / **not** mainnet.
 - **ProofPack commit intake (2026-12-11):** `POST/GET /proofpack/commit`, `GET /proofpack/journal` — tip-bound **observation** journal for `proofpack.dup_commit_request.v1` (`api/proofpack_intake.py`). Receipt ≠ consensus inclusion / ≠ finality / ≠ PASS. `api_wave` → 62 (superseded by 63 for enqueue). Units `tests/unit/test_proofpack_intake.py`. Live mesh rebuild + probe **RESULT: OK**; e2e seal→dup-commit at tip ~71310 (`proofpack` `e2e_dup_commit_mesh.ps1`). **Not** soak / **not** mainnet.
 - **Pin diligence sync (2026-10-07):** `FUND_DEMO_OPERATOR_PACK` points at pin tip `215ecf69` SHOWCASE/FAQ (local pin diligence) and ADR 0020 working-tip honesty (pin libp2p soak deferred). **Docs only.** **Not** soak PASS.
 - **Audit-list honesty (2026-10-04, soak-safe docs):** README Proven vs not — host git sha on 48h packs; local 5h STRICT FAIL (`hard_fails=177`) marked out-of-pipeline; mempool48pass1 counters; EVM vs oracle/shard split; SDK v0.1.2 path. `cargo_test_rust_bridge_smoke.py` labels rust_bridge `cargo test` as 0-test CLI smoke (not verification). Cutover example JSON first-key WARNING. **Does not touch live soak / not 48h PASS.**

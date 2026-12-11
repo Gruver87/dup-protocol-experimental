@@ -2718,7 +2718,32 @@ class RESTHandler(BaseHTTPRequestHandler):
                     if not dig:
                         self._error(400, "commitment_sha256 query required")
                         return
-                    self._json(lookup_commitment(str(dig), cfg=cfg))
+                    payload = lookup_commitment(str(dig), cfg=cfg)
+                    latest = (payload.get("latest") or {}) if isinstance(payload, dict) else {}
+                    tx_ref = latest.get("tx_ref") if isinstance(latest, dict) else None
+                    # Optional override: ?tx_ref= for direct resolve against this commitment
+                    q_tx = (qs.get("tx_ref") or [None])[0]
+                    if q_tx:
+                        tx_ref = q_tx
+                    if payload.get("found") and tx_ref:
+                        from api.proofpack_tx import resolve_commitment_tx
+
+                        payload["tx"] = resolve_commitment_tx(
+                            str(tx_ref),
+                            commitment_sha256=str(dig),
+                            bc=bc,
+                            mp=mp,
+                            db=db,
+                        )
+                    elif payload.get("found"):
+                        payload["tx"] = {
+                            "ok": False,
+                            "status": "unavailable",
+                            "reason": "no_tx_ref_in_journal",
+                            "finality": "not_claimed",
+                            "note": "Journal observation only — no mempool tx_ref recorded",
+                        }
+                    self._json(payload)
                 except ProofPackIntakeError as exc:
                     self._error(400, str(exc))
                 except Exception as exc:
@@ -3023,7 +3048,7 @@ class RESTHandler(BaseHTTPRequestHandler):
                     "native_crypto": native_crypto,
                     "rust_bridge": bridge_health,
                     "oracle_registry_enabled": self.__class__.oracle_registry is not None,
-                    "api_wave": 63,
+                    "api_wave": 64,
                     "core_real": {
                         "deterministic_proposer": bool(getattr(cfg, "enforce_proposer", False)),
                         # Local attestations ≠ ⅔ peer quorum — do not invent quorum_live.
@@ -5406,7 +5431,7 @@ class RESTHandler(BaseHTTPRequestHandler):
                 self._json({
                     "count": len(events),
                     "events": events,
-                    "api_wave": 63,
+                    "api_wave": 64,
                 })
 
             elif path == "/sync/status":
@@ -8906,7 +8931,7 @@ class RESTHandler(BaseHTTPRequestHandler):
                     "reorg_safe": bool(
                         before_root == after_root and harness.get("harness_healthy")
                     ),
-                    "api_wave": 63,
+                    "api_wave": 64,
                 })
 
             elif path == "/testnet/fork-exercise":
@@ -9585,7 +9610,7 @@ def _build_testnet_mesh(p2p, bc, cfg) -> Dict:
         "bootstrap_peers": getattr(cfg, "bootstrap_peers", []),
         "peers": peers,
         "testnet_mode": "3-node" if expected_peers >= 2 else "multi",
-        "api_wave": 63,
+        "api_wave": 64,
     }
 
 
@@ -9646,7 +9671,7 @@ def _build_testnet_fork_status(p2p, bc, cfg, db=None) -> Dict:
         "slash_events_count": len(slash_events),
         "recent_slash_events": slash_events[:5],
         "peers": peers,
-        "api_wave": 63,
+        "api_wave": 64,
     }
 
 
@@ -9711,7 +9736,7 @@ def _build_testnet_fork_exercise(p2p, bc, cfg, db=None, run_reconcile: bool = Fa
         "harness_healthy": bool(harness.get("harness_healthy")),
         "fork_recovered": fork_recovered if run_reconcile else None,
         "needs_recovery": not before.get("consensus_healthy") or before.get("fork_detected"),
-        "api_wave": 63,
+        "api_wave": 64,
     }
 
 
@@ -10000,7 +10025,7 @@ def _build_state_consistency_harness(
         "policy": policy,
         "monitor_quick": quick,
         "peer_timeout_sec": peer_timeout,
-        "api_wave": 63,
+        "api_wave": 64,
     }
 
 
@@ -10076,7 +10101,7 @@ def _build_testnet_validators_status(db, cfg, bc) -> Dict:
         "manifest": manifest_path,
         "manifest_validator_count": manifest_count,
         "validator_index": int(getattr(cfg, "testnet_validator_index", 0) or 0),
-        "api_wave": 63,
+        "api_wave": 64,
     }
 
 
@@ -10172,7 +10197,7 @@ def _build_testnet_multi_node_proof(p2p, bc, cfg, db, consensus_adapter) -> Dict
         "proof_ok": proof_ok,
         "failed_checks": failed_checks,
         "pending_checks": pending_checks,
-        "api_wave": 63,
+        "api_wave": 64,
     }
 
 
@@ -10321,7 +10346,7 @@ def _build_l2_status(handler_cls) -> Dict:
         m.get("persisted") for m in modules.values() if isinstance(m, dict)
     )
     return {
-        "api_wave": 63,
+        "api_wave": 64,
         "l2_persisted": persisted,
         "nft_persisted": nft_persisted,
         "core": {
@@ -10476,7 +10501,7 @@ def _build_testnet_bridge_relayer_proof(cfg, db, bridge) -> Dict:
         proof_ok = proof_ok and bool(rust_health.get("ok"))
 
     return {
-        "api_wave": 63,
+        "api_wave": 64,
         "bridge_enabled": bridge_on,
         "bridge_mode": mode,
         "oracle_hmac_configured": oracle_on,

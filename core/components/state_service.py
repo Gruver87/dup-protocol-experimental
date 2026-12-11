@@ -162,6 +162,9 @@ class StateService:
         data = (getattr(tx, "data", None) or "").strip()
         if not data or data in ("0x", "0X"):
             return True
+        # Do NOT treat ProofPack commitment data as simple: native simple
+        # apply refuses any data (evm_tx_not_supported). Route via EVM-host
+        # path where _run_evm_host_only no-ops ProofPack carriers.
         return False
 
 
@@ -333,6 +336,20 @@ class StateService:
 
         if not getattr(self, "evm", None):
             return {"success": False, "error": "evm_unavailable"}
+        # ProofPack commitment carrier is not EVM bytecode — treat as no-op host
+        # so native fee/nonce path can still settle the zero-value transfer.
+        try:
+            from api.proofpack_tx import is_proofpack_commitment_data
+
+            if is_proofpack_commitment_data(str(getattr(tx, "data", "") or "")):
+                return {
+                    "success": True,
+                    "gas_used": int(getattr(tx, "gas", 0) or 0),
+                    "contract_address": None,
+                    "proofpack_commitment": True,
+                }
+        except Exception:
+            pass
         target_acct = self.storage.get_account(tx.to_addr) if tx.to_addr else None
         from runtime.amount import resolve_tx_value_satoshi
 
@@ -712,8 +729,16 @@ class StateService:
         if not sig_check.get("valid"):
             return {"success": False, "error": sig_check.get("error", "invalid_signature")}
 
-        # EVM: contract call or deploy when calldata present
-        if tx.data and getattr(self, "evm", None):
+        # EVM: contract call or deploy when calldata present.
+        # ProofPack commitment carrier is not EVM bytecode (api/proofpack_tx.py).
+        _proofpack_data = False
+        try:
+            from api.proofpack_tx import is_proofpack_commitment_data
+
+            _proofpack_data = is_proofpack_commitment_data(str(getattr(tx, "data", "") or ""))
+        except Exception:
+            _proofpack_data = False
+        if tx.data and getattr(self, "evm", None) and not _proofpack_data:
             from execution.evm_precompiles import is_evm_call_target
 
             target_acct = self.storage.get_account(tx.to_addr)

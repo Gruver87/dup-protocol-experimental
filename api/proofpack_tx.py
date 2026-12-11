@@ -138,3 +138,167 @@ def enqueue_commitment_tx(
             "mempool_pending != block inclusion != finality != authorship != PASS."
         ),
     }
+
+
+def _normalize_tx_ref(tx_ref: str) -> str:
+    raw = str(tx_ref or "").strip().lower().replace("0x", "")
+    if not raw or len(raw) != 64:
+        raise ProofPackIntakeError("refuse: tx_ref must be 64 hex chars")
+    _validate_hex64("tx_ref", raw)
+    return raw
+
+
+def _tx_data(obj: Any) -> str:
+    if obj is None:
+        return ""
+    if isinstance(obj, dict):
+        return str(obj.get("data") or obj.get("input") or "")
+    return str(getattr(obj, "data", "") or getattr(obj, "input", "") or "")
+
+
+def _tx_block_height(obj: Any) -> int | None:
+    if obj is None:
+        return None
+    if isinstance(obj, dict):
+        h = obj.get("block_height")
+        if h is None:
+            h = obj.get("blockNumber") or obj.get("block_number")
+    else:
+        h = getattr(obj, "block_height", None)
+    if h is None or str(h).strip() == "":
+        return None
+    try:
+        if isinstance(h, str) and h.startswith("0x"):
+            return int(h, 16)
+        return int(h)
+    except (TypeError, ValueError):
+        return None
+
+
+def _tx_block_hash(obj: Any) -> str | None:
+    if obj is None:
+        return None
+    if isinstance(obj, dict):
+        bh = obj.get("block_hash") or obj.get("blockHash")
+    else:
+        bh = getattr(obj, "block_hash", None)
+    if bh is None or str(bh).strip() == "":
+        return None
+    return str(bh).lower().replace("0x", "")
+
+
+def resolve_commitment_tx(
+    tx_ref: str,
+    *,
+    commitment_sha256: str,
+    bc: Any,
+    mp: Any = None,
+    db: Any = None,
+) -> dict[str, Any]:
+    """Resolve journal tx_ref against local node state.
+
+    Statuses only: ``included`` | ``mempool_pending`` | ``unavailable``.
+    Never emits final/finalized (finality quorum not claimed for ProofPack).
+    """
+    dig = _validate_hex64("commitment_sha256", commitment_sha256)
+    ref = _normalize_tx_ref(tx_ref)
+    expected_data = commitment_data_payload(dig)
+    tip_height: int | None = None
+    try:
+        if bc is not None and hasattr(bc, "get_height"):
+            tip_height = int(bc.get_height())
+    except Exception:
+        tip_height = None
+
+    store = db if db is not None else getattr(bc, "db", None) if bc is not None else None
+    receipt = None
+    tx_row = None
+    if store is not None and hasattr(store, "get_tx_receipt"):
+        try:
+            receipt = store.get_tx_receipt(ref)
+        except Exception:
+            receipt = None
+    if bc is not None and hasattr(bc, "get_transaction"):
+        try:
+            tx_row = bc.get_transaction(ref)
+        except Exception:
+            tx_row = None
+
+    included_height = _tx_block_height(receipt)
+    if included_height is None:
+        included_height = _tx_block_height(tx_row)
+    block_hash = _tx_block_hash(receipt) or _tx_block_hash(tx_row)
+
+    # Mempool-only markers from HTTP fallback shape
+    if isinstance(tx_row, dict) and tx_row.get("mempool") is True:
+        tx_row_included = False
+    else:
+        tx_row_included = included_height is not None and int(included_height) > 0
+
+    if tx_row_included or (receipt is not None and included_height is not None and int(included_height) > 0):
+        data = _tx_data(tx_row) or _tx_data(receipt)
+        if data and data != expected_data and not data.endswith(dig):
+            # Strict: must match ProofPack commitment carrier when data present
+            if COMMIT_DATA_PREFIX in str(data) or len(str(data)) >= 10:
+                if str(data) != expected_data:
+                    return {
+                        "ok": False,
+                        "status": "unavailable",
+                        "tx_ref": ref,
+                        "reason": "tx_data_mismatch",
+                        "finality": "not_claimed",
+                        "note": (
+                            "On-disk tx/receipt exists but data does not match "
+                            "proofpack.commitment.v1:<sha256>. Not inclusion for this commitment."
+                        ),
+                    }
+        conf = None
+        if tip_height is not None and included_height is not None:
+            conf = max(1, int(tip_height) - int(included_height) + 1)
+        return {
+            "ok": True,
+            "status": "included",
+            "tx_ref": ref,
+            "included_height": int(included_height) if included_height is not None else None,
+            "block_hash": block_hash,
+            "confirmations": conf,
+            "tip_height": tip_height,
+            "finality": "not_claimed",
+            "note": (
+                "Tx observed in local block/receipt. "
+                "included != finality != authorship != PASS. "
+                "finality_quorum not claimed for ProofPack."
+            ),
+        }
+
+    in_mempool = False
+    if mp is not None and hasattr(mp, "has_transaction"):
+        try:
+            in_mempool = bool(mp.has_transaction(ref))
+        except Exception:
+            in_mempool = False
+    if isinstance(tx_row, dict) and (tx_row.get("mempool") or tx_row.get("status") == "pending"):
+        in_mempool = True
+
+    if in_mempool:
+        return {
+            "ok": True,
+            "status": "mempool_pending",
+            "tx_ref": ref,
+            "tip_height": tip_height,
+            "finality": "not_claimed",
+            "note": "Still in local mempool — not block inclusion, not finality.",
+        }
+
+    return {
+        "ok": False,
+        "status": "unavailable",
+        "tx_ref": ref,
+        "reason": "no_receipt_or_mempool",
+        "tip_height": tip_height,
+        "finality": "not_claimed",
+        "note": (
+            "No local receipt/block row and not in mempool "
+            "(dropped, never mined, or wrong node view)."
+        ),
+    }

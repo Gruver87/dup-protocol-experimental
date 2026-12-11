@@ -259,8 +259,14 @@ def lookup_commitment(commitment_sha256: str, *, cfg: Any) -> dict[str, Any]:
             "observed_at": latest.get("observed_at"),
             "tip_height": latest.get("tip_height"),
             "tip_hash": latest.get("tip_hash"),
+            "tx_ref": latest.get("tx_ref"),
+            "tx_ref_status": latest.get("tx_ref_status"),
+            "enqueue_status": latest.get("enqueue_status"),
         },
-        "note": "Observation lookup only — not consensus inclusion",
+        "note": (
+            "Observation lookup only — journal fields are not consensus inclusion. "
+            "Attach live tx resolution via resolve_commitment_tx when tx_ref present."
+        ),
     }
 
 

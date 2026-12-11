@@ -145,3 +145,71 @@ def test_accept_journals_tx_meta(tmp_path: Path):
     assert receipt["tx_ref"] == "aa" * 32
     assert receipt["tx_ref_status"] == "mempool_pending"
     assert "mempool_pending" in receipt["note"]
+
+
+def test_resolve_included():
+    from api.proofpack_tx import commitment_data_payload, resolve_commitment_tx
+
+    dig = "cd" * 32
+    ref = "ee" * 32
+    bc = MagicMock()
+    bc.get_height.return_value = 100
+    bc.get_transaction.return_value = {
+        "data": commitment_data_payload(dig),
+        "block_height": 90,
+        "block_hash": "bb" * 32,
+    }
+    db = MagicMock()
+    db.get_tx_receipt.return_value = {
+        "block_height": 90,
+        "block_hash": "bb" * 32,
+        "status": "success",
+    }
+    out = resolve_commitment_tx(ref, commitment_sha256=dig, bc=bc, mp=MagicMock(), db=db)
+    assert out["status"] == "included"
+    assert out["included_height"] == 90
+    assert out["confirmations"] == 11
+    assert out["finality"] == "not_claimed"
+
+
+def test_resolve_mempool_pending():
+    from api.proofpack_tx import resolve_commitment_tx
+
+    dig = "cd" * 32
+    ref = "ee" * 32
+    bc = MagicMock()
+    bc.get_height.return_value = 50
+    bc.get_transaction.return_value = None
+    db = MagicMock()
+    db.get_tx_receipt.return_value = None
+    mp = MagicMock()
+    mp.has_transaction.return_value = True
+    out = resolve_commitment_tx(ref, commitment_sha256=dig, bc=bc, mp=mp, db=db)
+    assert out["status"] == "mempool_pending"
+    assert out["finality"] == "not_claimed"
+
+
+def test_resolve_unavailable_and_mismatch():
+    from api.proofpack_tx import commitment_data_payload, resolve_commitment_tx
+
+    dig = "cd" * 32
+    ref = "ee" * 32
+    bc = MagicMock()
+    bc.get_height.return_value = 10
+    bc.get_transaction.return_value = None
+    db = MagicMock()
+    db.get_tx_receipt.return_value = None
+    mp = MagicMock()
+    mp.has_transaction.return_value = False
+    out = resolve_commitment_tx(ref, commitment_sha256=dig, bc=bc, mp=mp, db=db)
+    assert out["status"] == "unavailable"
+
+    bc.get_transaction.return_value = {
+        "data": commitment_data_payload("ff" * 32),
+        "block_height": 5,
+        "block_hash": "aa" * 32,
+    }
+    db.get_tx_receipt.return_value = {"block_height": 5, "block_hash": "aa" * 32}
+    bad = resolve_commitment_tx(ref, commitment_sha256=dig, bc=bc, mp=mp, db=db)
+    assert bad["status"] == "unavailable"
+    assert bad["reason"] == "tx_data_mismatch"
