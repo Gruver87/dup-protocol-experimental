@@ -813,11 +813,21 @@ def _check_fail_loud_surfaces() -> tuple[list[str], list[str]]:
             errors.append("/health/ready prod must check immutable_state")
         if '"ims_available": False' not in http_py:
             errors.append("abs-balance/total-supply must not claim canonical without IMS")
-        if '"finality_quorum_live": False' not in http_py:
-            errors.append("core_real must not invent finality_quorum_live from local attest count")
-        if '"local_attestations_present"' not in http_py:
+        # ADR 0007-D: report via adapter FinalityView / get_stats — never invent from attest count.
+        if "finality_quorum_live" not in http_py:
+            errors.append("core_real must expose finality_quorum_live")
+        if "local_attestations_present" not in http_py:
             errors.append("core_real must expose local_attestations_present separately from quorum")
-        # ADR 0007 — consensus ports + round SM (fail-closed; quorum_live stays false)
+        if (
+            "finality_detail" not in http_py
+            and "finality_status()" not in http_py
+            and 'cstats.get("finality_quorum_live")' not in http_py
+        ):
+            errors.append(
+                "core_real finality_quorum_live must come from FinalityView/get_stats "
+                "(ADR 0007-D), not a free-hand True"
+            )
+        # ADR 0007 — consensus ports + round SM (fail-closed; quorum_live gated)
         consensus_ports = (ROOT / "consensus" / "ports.py").read_text(encoding="utf-8")
         if "class ConsensusPort" not in consensus_ports:
             errors.append("consensus/ports.py must define ConsensusPort (ADR 0007)")
@@ -859,6 +869,12 @@ def _check_fail_loud_surfaces() -> tuple[list[str], list[str]]:
             )
         if not (ROOT / "docs" / "adr" / "0007-consensus-boundary.md").is_file():
             errors.append("docs/adr/0007-consensus-boundary.md missing")
+        if not (ROOT / "docs" / "adr" / "0007-d-mesh-prevote-qc-finality.md").is_file():
+            errors.append("docs/adr/0007-d-mesh-prevote-qc-finality.md missing (ADR 0007-D)")
+        if "finalize_from_prevote_qc" not in round_sm_py:
+            errors.append("RoundStateMachine must expose finalize_from_prevote_qc (ADR 0007-D)")
+        if "finalize_from_prevote_qc" not in adapter_py:
+            errors.append("ConsensusAdapter must call finalize_from_prevote_qc when armed")
         if not (ROOT / "docs" / "adr" / "0009-optional-native-fallback.md").is_file():
             errors.append("docs/adr/0009-optional-native-fallback.md missing")
         if not (ROOT / "docs" / "adr" / "0010-evm-bridge-boundary.md").is_file():

@@ -42,7 +42,7 @@ def test_adversarial_prod_skip_always(monkeypatch, capsys):
     monkeypatch.delenv("VERIFY_P2P_ALLOW_SKIP", raising=False)
     rc = mod.verify_adversarial(
         "http://127.0.0.1:8080",
-        {"api_wave": 65, "deployment_mode": "prod"},
+        {"api_wave": 66, "deployment_mode": "prod"},
     )
     assert rc == 0
     out = capsys.readouterr().out
@@ -104,7 +104,7 @@ def test_multi_node_proof_prod_skip_always(monkeypatch, capsys):
     monkeypatch.delenv("VERIFY_P2P_ALLOW_SKIP", raising=False)
     rc = mod.verify_multi_node_proof(
         ["http://127.0.0.1:18180", "http://127.0.0.1:18181"],
-        {"api_wave": 65, "deployment_mode": "prod"},
+        {"api_wave": 66, "deployment_mode": "prod"},
     )
     assert rc == 0
     out = capsys.readouterr().out

@@ -70,6 +70,7 @@
     "proofpack_tx_gas": 50000,
     "proofpack_tx_sink": "0x0000000000000000000000000000000000000000",
     "proofpack_confirmations_required": 3,
+    "finality_quorum_live": true,
     "sqlite_synchronous": "FULL",
     "db_engine": "rocksdb",
     "rocksdb_sync": "FULL",

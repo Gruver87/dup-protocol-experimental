@@ -440,7 +440,11 @@ class ConsensusAdapter:
     def attest(
         self, validator_addr: str, block_hash: str, slot: int | None = None
     ) -> bool:
-        """Legacy API: LMD + slash check, then domain PREVOTE via ConsensusPort."""
+        """Legacy API: LMD + slash check, then domain PREVOTE via ConsensusPort.
+
+        ADR 0007-D: when ``finality_quorum_live`` is armed and prevote QC reaches
+        for ``block_hash``, advance SM finalize floor (interim prevote-QC policy).
+        """
         slot_n = int(self.engine.current_slot if slot is None else slot)
 
         if self.slashing_engine:
@@ -465,6 +469,13 @@ class ConsensusAdapter:
         outcome = self.submit_vote(vote)
         if outcome.status.value == "locked":
             return False
+        # ADR 0007-D interim finalize floor (armed + prevote QC only)
+        if bool(getattr(self.config, "finality_quorum_live", False)):
+            try:
+                self._round_state.arm_quorum_live(True)
+                self._round_state.finalize_from_prevote_qc(str(block_hash or ""))
+            except Exception as exc:
+                logger.warning("finalize_from_prevote_qc failed: %s", exc)
         return True
 
     def _build_prevote(

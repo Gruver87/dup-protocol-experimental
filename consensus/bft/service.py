@@ -117,6 +117,26 @@ class RoundStateMachine:
         """Operator/ceremony arming for live quorum reporting (default off)."""
         self._quorum_live_armed = bool(armed)
 
+    def finalize_from_prevote_qc(self, block_hash: str) -> bool:
+        """ADR 0007-D interim: when armed, prevote QC may advance finalize floor.
+
+        Does not invent peer Precommits. Returns True iff finalize advanced.
+        """
+        if not bool(getattr(self, "_quorum_live_armed", False)):
+            return False
+        hh = str(block_hash or "").strip().lower()
+        if not hh:
+            return False
+        if self.is_finalized(hh):
+            return True
+        qc = self.quorum_certificate(self._round, VoteType.PREVOTE)
+        if qc is None or not bool(getattr(qc, "reached", False)):
+            return False
+        if str(getattr(qc, "block_hash", "") or "").strip().lower() != hh:
+            return False
+        out = self._finalize(hh)
+        return bool(getattr(out, "ok", False))
+
     def quorum_certificate(
         self, round_id: RoundId, vote_type: VoteType
     ) -> Optional[QuorumCertificate]:

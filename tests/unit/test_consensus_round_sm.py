@@ -203,3 +203,30 @@ def test_empty_stake_never_finalizes():
     assert out.reason_code == "prevote_pending"
     assert not sm.is_finalized(H)
     assert ld.locked is False
+
+
+def test_finalize_from_prevote_qc_requires_arm():
+    """ADR 0007-D: prevote QC advances floor only when quorum_live armed."""
+    sm, _reg, _ev, _ld, side = _sm()
+    sm.submit_proposal(
+        Proposal(
+            proposer_id="v1",
+            round_id=sm.current_round(),
+            block_hash=H,
+            parent_hash=PARENT,
+        )
+    )
+    for vid in ("v1", "v2", "v3"):
+        sm.submit_vote(_vote(vid, VoteType.PREVOTE))
+    assert sm.quorum_certificate(sm.current_round(), VoteType.PREVOTE).reached
+    assert sm.finalize_from_prevote_qc(H) is False
+    assert not sm.is_finalized(H)
+    assert sm.finality_status().quorum_live is False
+
+    sm.arm_quorum_live(True)
+    assert sm.finalize_from_prevote_qc(H) is True
+    assert sm.is_finalized(H)
+    view = sm.finality_status()
+    assert view.quorum_live is True
+    assert view.finalized_height >= 1
+    assert side.finalized

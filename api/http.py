@@ -2837,6 +2837,8 @@ class RESTHandler(BaseHTTPRequestHandler):
                 }
                 genesis_ceremony_info = _genesis_ceremony_status(cfg)
                 ca = self.__class__.consensus_adapter
+                finality_quorum_live = False
+                finality_detail = "local_path_only"
                 if ca and hasattr(ca, "get_stats"):
                     try:
                         cstats = ca.get_stats()
@@ -2847,8 +2849,22 @@ class RESTHandler(BaseHTTPRequestHandler):
                             "canonical_head": cstats.get("canonical_head"),
                             "attestation_count": int(cstats.get("attestation_count", 0) or 0),
                         })
+                        # ADR 0007-D: only from FinalityView (adapter), never invent from counts.
+                        finality_quorum_live = bool(cstats.get("finality_quorum_live"))
+                        finality_detail = str(
+                            cstats.get("finality_detail") or "local_path_only"
+                        )
                     except Exception as exc:
                         consensus_info["stats_error"] = str(exc)
+                elif ca is not None and hasattr(ca, "finality_status"):
+                    try:
+                        _fv = ca.finality_status()
+                        finality_quorum_live = bool(getattr(_fv, "quorum_live", False))
+                        finality_detail = str(
+                            getattr(_fv, "detail", "") or "local_path_only"
+                        )
+                    except Exception as fin_exc:
+                        logger.warning("status finality_status failed: %s", fin_exc)
                 peer_count = p2p.peer_count() if p2p else 0
                 mesh_min_peers = int(getattr(cfg, "mesh_min_peers_before_mine", 0) or 0)
                 state_consistent = getattr(p2p, "_state_consistent", False) if p2p else False
@@ -3062,15 +3078,16 @@ class RESTHandler(BaseHTTPRequestHandler):
                     "native_crypto": native_crypto,
                     "rust_bridge": bridge_health,
                     "oracle_registry_enabled": self.__class__.oracle_registry is not None,
-                    "api_wave": 65,
+                    "api_wave": 66,
                     "core_real": {
                         "deterministic_proposer": bool(getattr(cfg, "enforce_proposer", False)),
-                        # Local attestations ≠ ⅔ peer quorum — do not invent quorum_live.
+                        # Local attestations ≠ ⅔ peer quorum — quorum_live only via FinalityView.
                         "local_attestations_present": int(
                             consensus_info.get("attestation_count", 0) or 0
                         )
                         > 0,
-                        "finality_quorum_live": False,
+                        "finality_quorum_live": bool(finality_quorum_live),
+                        "finality_detail": finality_detail,
                         "reorg_finality_guard": bool(consensus_info.get("lmd_ghost_enabled")),
                         "mev_mempool_analysis": self.__class__.mev_simulator is not None,
                         "state_engine": self.__class__.state_engine is not None,
@@ -5404,6 +5421,12 @@ class RESTHandler(BaseHTTPRequestHandler):
                 stats = fe.get_stats() if hasattr(fe, "get_stats") else {}
                 if not isinstance(stats, dict):
                     stats = {"raw": str(stats)}
+                fin_live = False
+                if ca is not None and hasattr(ca, "finality_status"):
+                    try:
+                        fin_live = bool(ca.finality_status().quorum_live)
+                    except Exception:
+                        fin_live = False
                 self._json({
                     **stats,
                     "enabled": True,
@@ -5411,7 +5434,8 @@ class RESTHandler(BaseHTTPRequestHandler):
                     "consensus_bound": bool(
                         ca is not None and getattr(ca, "finality", None) is not None
                     ),
-                    "finality_quorum_live": False,
+                    # ADR 0007-D: from adapter FinalityView only (may still be False).
+                    "finality_quorum_live": bool(fin_live),
                 })
 
             elif path.startswith("/finality/block/"):
@@ -5445,7 +5469,7 @@ class RESTHandler(BaseHTTPRequestHandler):
                 self._json({
                     "count": len(events),
                     "events": events,
-                    "api_wave": 65,
+                    "api_wave": 66,
                 })
 
             elif path == "/sync/status":
@@ -8945,7 +8969,7 @@ class RESTHandler(BaseHTTPRequestHandler):
                     "reorg_safe": bool(
                         before_root == after_root and harness.get("harness_healthy")
                     ),
-                    "api_wave": 65,
+                    "api_wave": 66,
                 })
 
             elif path == "/testnet/fork-exercise":
@@ -9624,7 +9648,7 @@ def _build_testnet_mesh(p2p, bc, cfg) -> Dict:
         "bootstrap_peers": getattr(cfg, "bootstrap_peers", []),
         "peers": peers,
         "testnet_mode": "3-node" if expected_peers >= 2 else "multi",
-        "api_wave": 65,
+        "api_wave": 66,
     }
 
 
@@ -9685,7 +9709,7 @@ def _build_testnet_fork_status(p2p, bc, cfg, db=None) -> Dict:
         "slash_events_count": len(slash_events),
         "recent_slash_events": slash_events[:5],
         "peers": peers,
-        "api_wave": 65,
+        "api_wave": 66,
     }
 
 
@@ -9750,7 +9774,7 @@ def _build_testnet_fork_exercise(p2p, bc, cfg, db=None, run_reconcile: bool = Fa
         "harness_healthy": bool(harness.get("harness_healthy")),
         "fork_recovered": fork_recovered if run_reconcile else None,
         "needs_recovery": not before.get("consensus_healthy") or before.get("fork_detected"),
-        "api_wave": 65,
+        "api_wave": 66,
     }
 
 
@@ -10039,7 +10063,7 @@ def _build_state_consistency_harness(
         "policy": policy,
         "monitor_quick": quick,
         "peer_timeout_sec": peer_timeout,
-        "api_wave": 65,
+        "api_wave": 66,
     }
 
 
@@ -10115,7 +10139,7 @@ def _build_testnet_validators_status(db, cfg, bc) -> Dict:
         "manifest": manifest_path,
         "manifest_validator_count": manifest_count,
         "validator_index": int(getattr(cfg, "testnet_validator_index", 0) or 0),
-        "api_wave": 65,
+        "api_wave": 66,
     }
 
 
@@ -10211,7 +10235,7 @@ def _build_testnet_multi_node_proof(p2p, bc, cfg, db, consensus_adapter) -> Dict
         "proof_ok": proof_ok,
         "failed_checks": failed_checks,
         "pending_checks": pending_checks,
-        "api_wave": 65,
+        "api_wave": 66,
     }
 
 
@@ -10360,7 +10384,7 @@ def _build_l2_status(handler_cls) -> Dict:
         m.get("persisted") for m in modules.values() if isinstance(m, dict)
     )
     return {
-        "api_wave": 65,
+        "api_wave": 66,
         "l2_persisted": persisted,
         "nft_persisted": nft_persisted,
         "core": {
@@ -10515,7 +10539,7 @@ def _build_testnet_bridge_relayer_proof(cfg, db, bridge) -> Dict:
         proof_ok = proof_ok and bool(rust_health.get("ok"))
 
     return {
-        "api_wave": 65,
+        "api_wave": 66,
         "bridge_enabled": bridge_on,
         "bridge_mode": mode,
         "oracle_hmac_configured": oracle_on,

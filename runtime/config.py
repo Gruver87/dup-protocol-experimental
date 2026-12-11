@@ -239,6 +239,8 @@ class Config:
     proofpack_tx_sink: str = ""  # empty → burn 0x00..00
     # Depth ladder for resolve: confirmed_depth when confirmations >= N (not finality).
     proofpack_confirmations_required: int = 3
+    # ADR 0007-D: arm live prevote-QC finality reporting (default OFF; mesh may enable).
+    finality_quorum_live: bool = False
 
     # ── Мост (Cross-chain bridge) ────────────────────────────────────────────
     bridge_enabled: bool = False        # OFF by default (mainnet-v1 decision until L1 contracts)
@@ -889,6 +891,9 @@ class Config:
         )
         if int(self.proofpack_confirmations_required or 0) < 1:
             self.proofpack_confirmations_required = 3
+        self.finality_quorum_live = env_bool(
+            "FINALITY_QUORUM_LIVE", self.finality_quorum_live
+        )
 
         peers = env_list("BOOTSTRAP_PEERS")
         if peers:
