@@ -187,6 +187,36 @@ def _tx_block_hash(obj: Any) -> str | None:
     return str(bh).lower().replace("0x", "")
 
 
+def _finality_snapshot(finality_view: Any = None) -> dict[str, Any]:
+    """Normalize FinalityView / dict into an honesty snapshot (never invent live)."""
+    snap = {
+        "quorum_live": False,
+        "finalized_height": 0,
+        "justified_height": 0,
+        "detail": "local_path_only",
+        "local_attestations_present": False,
+    }
+    if finality_view is None:
+        return snap
+    if isinstance(finality_view, dict):
+        snap["quorum_live"] = bool(finality_view.get("quorum_live"))
+        snap["finalized_height"] = int(finality_view.get("finalized_height") or 0)
+        snap["justified_height"] = int(finality_view.get("justified_height") or 0)
+        snap["detail"] = str(finality_view.get("detail") or "local_path_only")
+        snap["local_attestations_present"] = bool(
+            finality_view.get("local_attestations_present")
+        )
+        return snap
+    snap["quorum_live"] = bool(getattr(finality_view, "quorum_live", False))
+    snap["finalized_height"] = int(getattr(finality_view, "finalized_height", 0) or 0)
+    snap["justified_height"] = int(getattr(finality_view, "justified_height", 0) or 0)
+    snap["detail"] = str(getattr(finality_view, "detail", "") or "local_path_only")
+    snap["local_attestations_present"] = bool(
+        getattr(finality_view, "local_attestations_present", False)
+    )
+    return snap
+
+
 def resolve_commitment_tx(
     tx_ref: str,
     *,
@@ -194,15 +224,27 @@ def resolve_commitment_tx(
     bc: Any,
     mp: Any = None,
     db: Any = None,
+    confirmations_required: int = 3,
+    finality_view: Any = None,
 ) -> dict[str, Any]:
     """Resolve journal tx_ref against local node state.
 
-    Statuses only: ``included`` | ``mempool_pending`` | ``unavailable``.
-    Never emits final/finalized (finality quorum not claimed for ProofPack).
+    Status ladder (fail-closed):
+      ``mempool_pending`` → ``included`` → ``confirmed_depth`` → ``finalized``
+      or ``unavailable``.
+
+    ``finalized`` only when FinalityView.quorum_live and
+    included_height <= finalized_height. Confirmations depth is never finality.
     """
     dig = _validate_hex64("commitment_sha256", commitment_sha256)
     ref = _normalize_tx_ref(tx_ref)
     expected_data = commitment_data_payload(dig)
+    try:
+        conf_need = max(1, int(confirmations_required))
+    except (TypeError, ValueError):
+        conf_need = 3
+    fin = _finality_snapshot(finality_view)
+
     tip_height: int | None = None
     try:
         if bc is not None and hasattr(bc, "get_height"):
@@ -247,6 +289,8 @@ def resolve_commitment_tx(
                         "tx_ref": ref,
                         "reason": "tx_data_mismatch",
                         "finality": "not_claimed",
+                        "finality_detail": fin["detail"],
+                        "quorum_live": fin["quorum_live"],
                         "note": (
                             "On-disk tx/receipt exists but data does not match "
                             "proofpack.commitment.v1:<sha256>. Not inclusion for this commitment."
@@ -255,19 +299,72 @@ def resolve_commitment_tx(
         conf = None
         if tip_height is not None and included_height is not None:
             conf = max(1, int(tip_height) - int(included_height) + 1)
+        height_i = int(included_height) if included_height is not None else None
+
+        # finalized: only live quorum + height under finalized floor
+        if (
+            fin["quorum_live"]
+            and height_i is not None
+            and height_i <= int(fin["finalized_height"])
+        ):
+            return {
+                "ok": True,
+                "status": "finalized",
+                "tx_ref": ref,
+                "included_height": height_i,
+                "block_hash": block_hash,
+                "confirmations": conf,
+                "confirmations_required": conf_need,
+                "tip_height": tip_height,
+                "finality": "quorum_live",
+                "finality_detail": fin["detail"],
+                "quorum_live": True,
+                "finalized_height": int(fin["finalized_height"]),
+                "justified_height": int(fin["justified_height"]),
+                "note": (
+                    "Tx height <= L1 finalized_height with quorum_live. "
+                    "finalized != authorship != PASS != soak."
+                ),
+            }
+
+        # confirmed_depth: N confirmations under tip — still not finality
+        if conf is not None and conf >= conf_need:
+            return {
+                "ok": True,
+                "status": "confirmed_depth",
+                "tx_ref": ref,
+                "included_height": height_i,
+                "block_hash": block_hash,
+                "confirmations": conf,
+                "confirmations_required": conf_need,
+                "tip_height": tip_height,
+                "finality": "not_claimed",
+                "finality_detail": fin["detail"],
+                "quorum_live": bool(fin["quorum_live"]),
+                "finalized_height": int(fin["finalized_height"]),
+                "note": (
+                    f"Tx has confirmations>={conf_need} under local tip. "
+                    "confirmed_depth != finality != authorship != PASS. "
+                    f"finality_detail={fin['detail']}."
+                ),
+            }
+
         return {
             "ok": True,
             "status": "included",
             "tx_ref": ref,
-            "included_height": int(included_height) if included_height is not None else None,
+            "included_height": height_i,
             "block_hash": block_hash,
             "confirmations": conf,
+            "confirmations_required": conf_need,
             "tip_height": tip_height,
             "finality": "not_claimed",
+            "finality_detail": fin["detail"],
+            "quorum_live": bool(fin["quorum_live"]),
+            "finalized_height": int(fin["finalized_height"]),
             "note": (
                 "Tx observed in local block/receipt. "
-                "included != finality != authorship != PASS. "
-                "finality_quorum not claimed for ProofPack."
+                "included != confirmed_depth != finality != authorship != PASS."
             ),
         }
 
@@ -287,6 +384,8 @@ def resolve_commitment_tx(
             "tx_ref": ref,
             "tip_height": tip_height,
             "finality": "not_claimed",
+            "finality_detail": fin["detail"],
+            "quorum_live": bool(fin["quorum_live"]),
             "note": "Still in local mempool — not block inclusion, not finality.",
         }
 
@@ -297,6 +396,8 @@ def resolve_commitment_tx(
         "reason": "no_receipt_or_mempool",
         "tip_height": tip_height,
         "finality": "not_claimed",
+        "finality_detail": fin["detail"],
+        "quorum_live": bool(fin["quorum_live"]),
         "note": (
             "No local receipt/block row and not in mempool "
             "(dropped, never mined, or wrong node view)."

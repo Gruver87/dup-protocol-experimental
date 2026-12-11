@@ -141,8 +141,8 @@ def section_project_inventory() -> AuditResult:
     print(f"  REST route refs    : ~{ep_count}")
     print(f"  scripts/ files     : {len(scripts)}")
     print(f"  Entry point        : main.py ({'OK' if os.path.isfile(os.path.join(ROOT, 'main.py')) else 'MISSING'})")
-    wave_marker = '"api_wave": 64'
-    wave_label = "64" if "reconnect_known_peers" in http_src and wave_marker in http_src else "check"
+    wave_marker = '"api_wave": 65'
+    wave_label = "65" if "reconnect_known_peers" in http_src and wave_marker in http_src else "check"
     print(f"  api_wave in code   : {wave_label}")
 
     required_scripts = [
@@ -485,8 +485,8 @@ def section_live_endpoints(base: str) -> AuditResult:
             res.details.append(path)
 
     if api_wave:
-        print(f"  api_wave={api_wave} {'(>=64 OK)' if api_wave >= 64 else '(WARN: expected >=64)'}")
-        if api_wave < 64:
+        print(f"  api_wave={api_wave} {'(>=65 OK)' if api_wave >= 65 else '(WARN: expected >=65)'}")
+        if api_wave < 65:
             res.warnings += 1
     return res
 

@@ -153,6 +153,38 @@ def test_resolve_included():
     dig = "cd" * 32
     ref = "ee" * 32
     bc = MagicMock()
+    bc.get_height.return_value = 91
+    bc.get_transaction.return_value = {
+        "data": commitment_data_payload(dig),
+        "block_height": 90,
+        "block_hash": "bb" * 32,
+    }
+    db = MagicMock()
+    db.get_tx_receipt.return_value = {
+        "block_height": 90,
+        "block_hash": "bb" * 32,
+        "status": "success",
+    }
+    out = resolve_commitment_tx(
+        ref,
+        commitment_sha256=dig,
+        bc=bc,
+        mp=MagicMock(),
+        db=db,
+        confirmations_required=3,
+    )
+    assert out["status"] == "included"
+    assert out["included_height"] == 90
+    assert out["confirmations"] == 2
+    assert out["finality"] == "not_claimed"
+
+
+def test_resolve_confirmed_depth():
+    from api.proofpack_tx import commitment_data_payload, resolve_commitment_tx
+
+    dig = "cd" * 32
+    ref = "ee" * 32
+    bc = MagicMock()
     bc.get_height.return_value = 100
     bc.get_transaction.return_value = {
         "data": commitment_data_payload(dig),
@@ -165,11 +197,72 @@ def test_resolve_included():
         "block_hash": "bb" * 32,
         "status": "success",
     }
-    out = resolve_commitment_tx(ref, commitment_sha256=dig, bc=bc, mp=MagicMock(), db=db)
-    assert out["status"] == "included"
-    assert out["included_height"] == 90
+    out = resolve_commitment_tx(
+        ref,
+        commitment_sha256=dig,
+        bc=bc,
+        mp=MagicMock(),
+        db=db,
+        confirmations_required=3,
+    )
+    assert out["status"] == "confirmed_depth"
     assert out["confirmations"] == 11
     assert out["finality"] == "not_claimed"
+    assert out["quorum_live"] is False
+
+
+def test_resolve_finalized_requires_quorum_live():
+    from api.proofpack_tx import commitment_data_payload, resolve_commitment_tx
+
+    dig = "cd" * 32
+    ref = "ee" * 32
+    bc = MagicMock()
+    bc.get_height.return_value = 100
+    bc.get_transaction.return_value = {
+        "data": commitment_data_payload(dig),
+        "block_height": 90,
+        "block_hash": "bb" * 32,
+    }
+    db = MagicMock()
+    db.get_tx_receipt.return_value = {
+        "block_height": 90,
+        "block_hash": "bb" * 32,
+        "status": "success",
+    }
+    # Without quorum_live: even if height under floor → confirmed_depth, not finalized
+    out = resolve_commitment_tx(
+        ref,
+        commitment_sha256=dig,
+        bc=bc,
+        mp=MagicMock(),
+        db=db,
+        confirmations_required=3,
+        finality_view={
+            "quorum_live": False,
+            "finalized_height": 95,
+            "detail": "local_path_only",
+        },
+    )
+    assert out["status"] == "confirmed_depth"
+    assert out["finality"] == "not_claimed"
+
+    out2 = resolve_commitment_tx(
+        ref,
+        commitment_sha256=dig,
+        bc=bc,
+        mp=MagicMock(),
+        db=db,
+        confirmations_required=3,
+        finality_view={
+            "quorum_live": True,
+            "finalized_height": 95,
+            "justified_height": 95,
+            "detail": "quorum_certificate_reached",
+        },
+    )
+    assert out2["status"] == "finalized"
+    assert out2["finality"] == "quorum_live"
+    assert out2["quorum_live"] is True
 
 
 def test_resolve_mempool_pending():

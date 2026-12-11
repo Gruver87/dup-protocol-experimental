@@ -237,6 +237,8 @@ class Config:
     feature_proofpack_tx: bool = False
     proofpack_tx_gas: int = 0
     proofpack_tx_sink: str = ""  # empty → burn 0x00..00
+    # Depth ladder for resolve: confirmed_depth when confirmations >= N (not finality).
+    proofpack_confirmations_required: int = 3
 
     # ── Мост (Cross-chain bridge) ────────────────────────────────────────────
     bridge_enabled: bool = False        # OFF by default (mainnet-v1 decision until L1 contracts)
@@ -881,6 +883,12 @@ class Config:
         sink_env = env_str("PROOFPACK_TX_SINK", "")
         if sink_env:
             self.proofpack_tx_sink = sink_env
+        self.proofpack_confirmations_required = env_int(
+            "PROOFPACK_CONFIRMATIONS_REQUIRED",
+            self.proofpack_confirmations_required,
+        )
+        if int(self.proofpack_confirmations_required or 0) < 1:
+            self.proofpack_confirmations_required = 3
 
         peers = env_list("BOOTSTRAP_PEERS")
         if peers:
