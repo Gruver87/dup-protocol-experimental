@@ -478,10 +478,32 @@ class ConsensusAdapter:
                 logger.warning("finalize_from_prevote_qc failed: %s", exc)
         return True
 
+    def _lookup_block_height(self, block_hash: str) -> Optional[int]:
+        hh = str(block_hash or "").strip().lower().replace("0x", "")
+        if not hh:
+            return None
+        try:
+            if hasattr(self.db, "get_block"):
+                blk = self.db.get_block(hh)
+                if isinstance(blk, dict):
+                    h = blk.get("number", blk.get("height"))
+                    if h is not None:
+                        return int(h)
+        except Exception:
+            pass
+        return None
+
     def _build_prevote(
         self, validator_addr: str, block_hash: str, slot_n: int
     ) -> Vote:
-        height = max(0, int(getattr(self.engine, "current_slot", slot_n) or slot_n))
+        # ADR 0007-D: align RoundId.height to block height so mesh votes share a round.
+        height = self._lookup_block_height(block_hash)
+        if height is None or height <= 0:
+            # P2P convention: slot = block.height - 1
+            height = max(1, int(slot_n) + 1) if slot_n is not None else max(
+                1, int(getattr(self.engine, "current_slot", 0) or 0) + 1
+            )
+        height = int(height)
         phase = self._round_state.round_phase(self._round_state.current_round())
         if (
             self._round_state.current_round().height != height
@@ -490,6 +512,9 @@ class ConsensusAdapter:
         ):
             proposer = self.select_proposer() or ""
             self._round_state.open_round(height, expected_proposer=proposer)
+        self._round_state.add_block(
+            BlockRef(height=height, block_hash=str(block_hash or ""), parent_hash="")
+        )
         return Vote(
             validator_id=str(validator_addr or ""),
             vote_type=VoteType.PREVOTE,

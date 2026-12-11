@@ -2364,7 +2364,12 @@ class NodeOrchestrator:
 
             # LMD-GHOST: attest at current slot, then advance for next block
             try:
-                self.consensus.attest(proposer, block.hash)
+                # ADR 0007-D: slot = height-1 so RoundId matches peer attestations
+                self.consensus.attest(
+                    proposer,
+                    block.hash,
+                    slot=max(0, int(block.height) - 1),
+                )
             except Exception as exc:
                 logger = getattr(self, "logger", None) or __import__("logging").getLogger("Node")
                 logger.error(

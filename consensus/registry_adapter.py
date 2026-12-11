@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
-from typing import Any, List, Optional, Sequence
+from pathlib import Path
+from typing import Any, List, Optional, Sequence, Set
 
 from consensus.bft.types import (
     ConsensusSecurityEvidence,
@@ -17,10 +19,12 @@ logger = logging.getLogger("abs.consensus")
 class AdapterValidatorRegistry:
     """Thin façade: ConsensusAdapter engines → ValidatorRegistryPort."""
 
-    __slots__ = ("_adapter",)
+    __slots__ = ("_adapter", "_manifest_allowlist", "_manifest_loaded")
 
     def __init__(self, adapter: Any) -> None:
         self._adapter = adapter
+        self._manifest_allowlist: Optional[Set[str]] = None
+        self._manifest_loaded = False
 
     def list_active(self) -> Sequence[ValidatorInfo]:
         return tuple(v for v in self._iter_infos() if v.active and not v.slashed)
@@ -76,15 +80,62 @@ class AdapterValidatorRegistry:
     def snapshot(self) -> ValidatorSetSnapshot:
         return ValidatorSetSnapshot(validators=tuple(self._iter_infos()))
 
+    def _ceremony_allowlist(self) -> Optional[Set[str]]:
+        """ADR 0007-D: when finality_quorum_live, QC stake = ceremony manifest only.
+
+        KeepVolumes DBs may retain orphan validators that inflate total stake so
+        the live 3-node mesh can never reach ⅔ — fail-closed filter to manifest.
+        """
+        if self._manifest_loaded:
+            return self._manifest_allowlist
+        self._manifest_loaded = True
+        cfg = getattr(self._adapter, "config", None)
+        if not cfg or not bool(getattr(cfg, "finality_quorum_live", False)):
+            self._manifest_allowlist = None
+            return None
+        path = str(getattr(cfg, "validators_manifest_path", "") or "").strip()
+        if not path:
+            self._manifest_allowlist = None
+            return None
+        try:
+            raw = json.loads(Path(path).read_text(encoding="utf-8"))
+            rows = raw.get("validators") if isinstance(raw, dict) else None
+            allow: Set[str] = set()
+            for row in rows or []:
+                if not isinstance(row, dict):
+                    continue
+                addr = str(row.get("address") or "").strip().lower()
+                if addr:
+                    allow.add(addr)
+            self._manifest_allowlist = allow or None
+            if self._manifest_allowlist:
+                logger.info(
+                    "[Consensus] ADR 0007-D QC allowlist from manifest: %d validators",
+                    len(self._manifest_allowlist),
+                )
+        except Exception as exc:
+            logger.warning("validators manifest allowlist failed: %s", exc)
+            self._manifest_allowlist = None
+        return self._manifest_allowlist
+
     def _iter_infos(self) -> List[ValidatorInfo]:
         out: List[ValidatorInfo] = []
         seen = set()
+        allow = self._ceremony_allowlist()
         reg = getattr(self._adapter, "validator_registry", None)
         if reg is not None and hasattr(reg, "get_all_validators"):
             try:
                 for raw in reg.get_all_validators() or []:
                     info = self._from_registry_obj(raw)
                     if info and info.validator_id not in seen:
+                        if allow is not None and info.validator_id.lower() not in allow:
+                            # Orphan / stale KeepVolumes validator — inactive for QC
+                            info = ValidatorInfo(
+                                validator_id=info.validator_id,
+                                stake=info.stake,
+                                active=False,
+                                slashed=info.slashed,
+                            )
                         seen.add(info.validator_id)
                         out.append(info)
             except Exception as exc:
@@ -97,11 +148,14 @@ class AdapterValidatorRegistry:
                 if vid in seen:
                     continue
                 seen.add(vid)
+                active = bool(getattr(v, "is_active", True))
+                if allow is not None and vid.lower() not in allow:
+                    active = False
                 out.append(
                     ValidatorInfo(
                         validator_id=vid,
                         stake=getattr(v, "stake", 0) or 0,
-                        active=bool(getattr(v, "is_active", True)),
+                        active=active,
                         # Engine is_active=False means slashed/ejected (Wave P0).
                         slashed=not bool(getattr(v, "is_active", True)),
                     )
