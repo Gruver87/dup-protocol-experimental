@@ -180,6 +180,14 @@ class TxPipeline:
     def _is_evm_deploy_tx(self, tx: Any) -> bool:
         if not tx.data or not self.evm:
             return False
+        # ProofPack commitment carrier — not EVM bytecode (api/proofpack_tx.py).
+        try:
+            from api.proofpack_tx import is_proofpack_commitment_data
+
+            if is_proofpack_commitment_data(str(tx.data or "")):
+                return False
+        except Exception:
+            pass
         from execution.evm_precompiles import is_precompile
 
         if is_precompile(getattr(tx, "to_addr", "") or ""):

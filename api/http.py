@@ -2072,6 +2072,13 @@ class RESTHandler(BaseHTTPRequestHandler):
             return True
         if path in _public_post_paths(cfg):
             return True
+        return self._require_jwt_admin_strict()
+
+    def _require_jwt_admin_strict(self) -> bool:
+        """JWT admin check that ignores public-path exemptions (money / enqueue)."""
+        cfg = self.__class__.config
+        if not cfg or not getattr(cfg, "jwt_enforce_admin", False):
+            return True
         auth = self.headers.get("Authorization", "")
         if not auth.startswith("Bearer "):
             self._error(401, "JWT required (Authorization: Bearer <token>)")
@@ -3016,7 +3023,7 @@ class RESTHandler(BaseHTTPRequestHandler):
                     "native_crypto": native_crypto,
                     "rust_bridge": bridge_health,
                     "oracle_registry_enabled": self.__class__.oracle_registry is not None,
-                    "api_wave": 62,
+                    "api_wave": 63,
                     "core_real": {
                         "deterministic_proposer": bool(getattr(cfg, "enforce_proposer", False)),
                         # Local attestations ≠ ⅔ peer quorum — do not invent quorum_live.
@@ -5399,7 +5406,7 @@ class RESTHandler(BaseHTTPRequestHandler):
                 self._json({
                     "count": len(events),
                     "events": events,
-                    "api_wave": 62,
+                    "api_wave": 63,
                 })
 
             elif path == "/sync/status":
@@ -6321,7 +6328,55 @@ class RESTHandler(BaseHTTPRequestHandler):
                 try:
                     from api.proofpack_intake import ProofPackIntakeError, accept_commitment
 
-                    receipt = accept_commitment(body, cfg=cfg, blockchain=bc)
+                    enqueue = bool((body or {}).get("enqueue_tx"))
+                    tx_meta = None
+                    if enqueue:
+                        # Observation stays public; mempool enqueue is JWT-gated (fee DoS).
+                        if not self._require_jwt_admin_strict():
+                            return
+                        if not getattr(cfg, "feature_proofpack_tx", False):
+                            self._error(
+                                403,
+                                "refuse: feature_proofpack_tx disabled "
+                                "(observation-only intake; set flag + proofpack_tx_gas)",
+                            )
+                            return
+                        from api.proofpack_tx import enqueue_commitment_tx
+
+                        dig = str((body or {}).get("commitment_sha256") or "")
+                        try:
+                            tx_meta = enqueue_commitment_tx(
+                                dig,
+                                bc=bc,
+                                mp=mp,
+                                cfg=cfg,
+                                wallet=self.__class__.wallet,
+                                submit_fn=_handle_send_tx_obj,
+                            )
+                            tx_meta = {
+                                **tx_meta,
+                                "enqueue_status": "submitted",
+                            }
+                        except ProofPackIntakeError as enqueue_exc:
+                            # Journal observation with refused enqueue — no silent green tx_ref.
+                            receipt = accept_commitment(
+                                body,
+                                cfg=cfg,
+                                blockchain=bc,
+                                tx_meta={
+                                    "enqueue_status": "refused",
+                                    "tx_ref": None,
+                                    "tx_ref_status": None,
+                                },
+                            )
+                            self._error(
+                                422,
+                                f"{enqueue_exc}; observation_receipt={receipt.get('receipt')}",
+                            )
+                            return
+                    receipt = accept_commitment(
+                        body, cfg=cfg, blockchain=bc, tx_meta=tx_meta
+                    )
                     self._json(receipt)
                 except ProofPackIntakeError as exc:
                     self._error(400, str(exc))
@@ -8851,7 +8906,7 @@ class RESTHandler(BaseHTTPRequestHandler):
                     "reorg_safe": bool(
                         before_root == after_root and harness.get("harness_healthy")
                     ),
-                    "api_wave": 62,
+                    "api_wave": 63,
                 })
 
             elif path == "/testnet/fork-exercise":
@@ -9530,7 +9585,7 @@ def _build_testnet_mesh(p2p, bc, cfg) -> Dict:
         "bootstrap_peers": getattr(cfg, "bootstrap_peers", []),
         "peers": peers,
         "testnet_mode": "3-node" if expected_peers >= 2 else "multi",
-        "api_wave": 62,
+        "api_wave": 63,
     }
 
 
@@ -9591,7 +9646,7 @@ def _build_testnet_fork_status(p2p, bc, cfg, db=None) -> Dict:
         "slash_events_count": len(slash_events),
         "recent_slash_events": slash_events[:5],
         "peers": peers,
-        "api_wave": 62,
+        "api_wave": 63,
     }
 
 
@@ -9656,7 +9711,7 @@ def _build_testnet_fork_exercise(p2p, bc, cfg, db=None, run_reconcile: bool = Fa
         "harness_healthy": bool(harness.get("harness_healthy")),
         "fork_recovered": fork_recovered if run_reconcile else None,
         "needs_recovery": not before.get("consensus_healthy") or before.get("fork_detected"),
-        "api_wave": 62,
+        "api_wave": 63,
     }
 
 
@@ -9945,7 +10000,7 @@ def _build_state_consistency_harness(
         "policy": policy,
         "monitor_quick": quick,
         "peer_timeout_sec": peer_timeout,
-        "api_wave": 62,
+        "api_wave": 63,
     }
 
 
@@ -10021,7 +10076,7 @@ def _build_testnet_validators_status(db, cfg, bc) -> Dict:
         "manifest": manifest_path,
         "manifest_validator_count": manifest_count,
         "validator_index": int(getattr(cfg, "testnet_validator_index", 0) or 0),
-        "api_wave": 62,
+        "api_wave": 63,
     }
 
 
@@ -10117,7 +10172,7 @@ def _build_testnet_multi_node_proof(p2p, bc, cfg, db, consensus_adapter) -> Dict
         "proof_ok": proof_ok,
         "failed_checks": failed_checks,
         "pending_checks": pending_checks,
-        "api_wave": 62,
+        "api_wave": 63,
     }
 
 
@@ -10266,7 +10321,7 @@ def _build_l2_status(handler_cls) -> Dict:
         m.get("persisted") for m in modules.values() if isinstance(m, dict)
     )
     return {
-        "api_wave": 62,
+        "api_wave": 63,
         "l2_persisted": persisted,
         "nft_persisted": nft_persisted,
         "core": {
@@ -10421,7 +10476,7 @@ def _build_testnet_bridge_relayer_proof(cfg, db, bridge) -> Dict:
         proof_ok = proof_ok and bool(rust_health.get("ok"))
 
     return {
-        "api_wave": 62,
+        "api_wave": 63,
         "bridge_enabled": bridge_on,
         "bridge_mode": mode,
         "oracle_hmac_configured": oracle_on,

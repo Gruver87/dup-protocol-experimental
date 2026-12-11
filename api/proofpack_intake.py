@@ -6,7 +6,8 @@ a hash-chained local journal. Returns a receipt ProofPack can store.
 Honesty:
   - Proves this node saw the commitment digests at observed tip.
   - Does NOT prove consensus inclusion, finality, authorship, or PASS.
-  - Not on-chain until a future L1 tx path lands; do not relabel as mainnet commit.
+  - Optional ``feature_proofpack_tx`` enqueue yields ``tx_ref`` = mempool_pending only
+    (operator-sponsored). Still not finality / not authorship / not PASS.
 """
 
 from __future__ import annotations
@@ -140,13 +141,22 @@ def accept_commitment(
     *,
     cfg: Any,
     blockchain: Any = None,
+    tx_meta: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
-    """Validate + append observation; return ProofPack-compatible receipt."""
+    """Validate + append observation; return ProofPack-compatible receipt.
+
+    ``tx_meta`` (optional) records mempool enqueue outcome in the same journal
+    event (tx_ref / enqueue_status). Never invents inclusion/finality.
+    """
     req = validate_request(body)
     height, tip_hash = _tip_snapshot(blockchain)
     path = journal_path_for_config(cfg)
     path.parent.mkdir(parents=True, exist_ok=True)
     observed_at = _utc_now()
+    meta = dict(tx_meta or {})
+    tx_ref = meta.get("tx_ref")
+    tx_ref_status = meta.get("tx_ref_status")
+    enqueue_status = meta.get("enqueue_status")
 
     with _LOCK:
         prev = _tail_prev(path)
@@ -160,9 +170,13 @@ def accept_commitment(
             "sealed_at_claim": req["sealed_at_claim"] or None,
             "tip_height": height,
             "tip_hash": tip_hash,
+            "tx_ref": tx_ref,
+            "tx_ref_status": tx_ref_status,
+            "enqueue_status": enqueue_status,
             "note": (
                 "Local node observation of ProofPack commitment digests. "
-                "Not consensus inclusion, not finality, not authorship, not PASS."
+                "Not consensus inclusion, not finality, not authorship, not PASS. "
+                "tx_ref when present is mempool_pending (operator-sponsored) only."
             ),
         }
         event_sha = _event_hash(prev, event_body)
@@ -172,20 +186,34 @@ def accept_commitment(
             fh.flush()
             os.fsync(fh.fileno())
 
-    return {
+    note = (
+        "ProofPack intake receipt — tip-bound observation on this node only. "
+        "Does not prove L1 consensus inclusion or finality."
+    )
+    if tx_ref:
+        note = (
+            "ProofPack intake + mempool_pending tx_ref (operator-sponsored). "
+            "Not block inclusion, not finality, not authorship, not PASS."
+        )
+
+    out: dict[str, Any] = {
         "ok": True,
         "accepted": True,
         "height": height,
         "tip_hash": tip_hash,
         "receipt": event_sha,
-        "tx_ref": None,
+        "tx_ref": tx_ref,
+        "tx_ref_status": tx_ref_status,
+        "enqueue_status": enqueue_status,
         "observed_at": observed_at,
         "journal": str(path),
-        "note": (
-            "ProofPack intake receipt — tip-bound observation on this node only. "
-            "Does not prove L1 consensus inclusion or finality."
-        ),
+        "note": note,
     }
+    if meta.get("from_addr"):
+        out["from_addr"] = meta.get("from_addr")
+    if meta.get("gas") is not None:
+        out["gas"] = meta.get("gas")
+    return out
 
 
 def lookup_commitment(commitment_sha256: str, *, cfg: Any) -> dict[str, Any]:

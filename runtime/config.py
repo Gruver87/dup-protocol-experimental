@@ -232,6 +232,11 @@ class Config:
     # Experimental R&D (Profile F) — always default OFF; prod forces OFF.
     feature_libp2p: bool = False
     feature_long_range: bool = False
+    # ProofPack optional mempool commit (operator-sponsored). Default OFF.
+    # When True, proofpack_tx_gas must be explicit (>0). Not finality.
+    feature_proofpack_tx: bool = False
+    proofpack_tx_gas: int = 0
+    proofpack_tx_sink: str = ""  # empty → burn 0x00..00
 
     # ── Мост (Cross-chain bridge) ────────────────────────────────────────────
     bridge_enabled: bool = False        # OFF by default (mainnet-v1 decision until L1 contracts)
@@ -869,6 +874,13 @@ class Config:
         self.feature_long_range = env_bool(
             "FEATURE_LONG_RANGE", self.feature_long_range
         )
+        self.feature_proofpack_tx = env_bool(
+            "FEATURE_PROOFPACK_TX", self.feature_proofpack_tx
+        )
+        self.proofpack_tx_gas = env_int("PROOFPACK_TX_GAS", self.proofpack_tx_gas)
+        sink_env = env_str("PROOFPACK_TX_SINK", "")
+        if sink_env:
+            self.proofpack_tx_sink = sink_env
 
         peers = env_list("BOOTSTRAP_PEERS")
         if peers:
@@ -1110,6 +1122,11 @@ class Config:
                     "prod mode requires p2p_native_transport=true "
                     "(native TCP+TLS data plane; set P2P_NATIVE_TRANSPORT=true) "
                     "or feature_libp2p=true (ADR 0020 rust-libp2p mesh)"
+                )
+            if self.feature_proofpack_tx and int(self.proofpack_tx_gas or 0) <= 0:
+                errors.append(
+                    "feature_proofpack_tx requires proofpack_tx_gas > 0 "
+                    "(no invent gas; mempool_pending != finality)"
                 )
             if not self.evm_create2_eip1014:
                 errors.append("prod mode requires evm_create2_eip1014=true")
