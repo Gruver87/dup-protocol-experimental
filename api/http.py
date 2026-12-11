@@ -565,6 +565,7 @@ _DEV_PUBLIC_POST = frozenset({
     "/transactions", "/tx/send", "/devnet/faucet", "/pools/dao/vote", "/devnet/pool-spend",
     "/bridge/confirm-lock", "/bridge/confirm-pending", "/bridge/dev-confirm-pending",
     "/bridge/lock", "/bridge/confirm", "/bridge2/transfer",
+    "/proofpack/commit",
 })
 
 _PROD_BLOCKED_PATH_PREFIXES = ("/devnet", "/testnet")
@@ -606,7 +607,8 @@ _BRIDGE_ORACLE_PATHS = frozenset({
 
 def _public_post_paths(cfg) -> frozenset:
     if getattr(cfg, "deployment_mode", "dev") == "prod":
-        return frozenset({"/transactions", "/tx/send"})
+        # Observation-only digest intake (tip-bound journal) — not a money path.
+        return frozenset({"/transactions", "/tx/send", "/proofpack/commit"})
     return _DEV_PUBLIC_POST
 
 
@@ -1212,6 +1214,21 @@ _PUBLIC_API_ROUTES = [
     {"method": "GET", "path": "/status", "summary": "Node status"},
     {"method": "GET", "path": "/health/live", "summary": "Liveness probe"},
     {"method": "GET", "path": "/health/ready", "summary": "Readiness probe"},
+    {
+        "method": "POST",
+        "path": "/proofpack/commit",
+        "summary": "ProofPack commitment observation intake (tip-bound; not consensus finality)",
+    },
+    {
+        "method": "GET",
+        "path": "/proofpack/commit",
+        "summary": "Lookup ProofPack commitment observation on this node",
+    },
+    {
+        "method": "GET",
+        "path": "/proofpack/journal",
+        "summary": "Verify local ProofPack commitment observation journal chain",
+    },
     {"method": "GET", "path": "/native/crypto", "summary": "Rust/PyO3 native crypto diagnostics"},
     {"method": "GET", "path": "/tokenomics", "summary": "ABS tokenomics"},
     {"method": "GET", "path": "/founder", "summary": "Founder allocation"},
@@ -2686,6 +2703,32 @@ class RESTHandler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 return
 
+            if path == "/proofpack/commit":
+                try:
+                    from api.proofpack_intake import ProofPackIntakeError, lookup_commitment
+
+                    dig = (qs.get("commitment_sha256") or qs.get("commitment") or [None])[0]
+                    if not dig:
+                        self._error(400, "commitment_sha256 query required")
+                        return
+                    self._json(lookup_commitment(str(dig), cfg=cfg))
+                except ProofPackIntakeError as exc:
+                    self._error(400, str(exc))
+                except Exception as exc:
+                    logger.warning("proofpack commit lookup failed: %s", exc)
+                    self._error(500, f"proofpack commit lookup failed: {exc}")
+                return
+
+            if path == "/proofpack/journal":
+                try:
+                    from api.proofpack_intake import verify_journal
+
+                    self._json(verify_journal(cfg=cfg))
+                except Exception as exc:
+                    logger.warning("proofpack journal verify failed: %s", exc)
+                    self._error(500, f"proofpack journal verify failed: {exc}")
+                return
+
             if path == "/status":
                 _status_t0 = time.perf_counter()
                 if _qs_truthy(qs, "probe") or _qs_truthy(qs, "quick"):
@@ -2973,7 +3016,7 @@ class RESTHandler(BaseHTTPRequestHandler):
                     "native_crypto": native_crypto,
                     "rust_bridge": bridge_health,
                     "oracle_registry_enabled": self.__class__.oracle_registry is not None,
-                    "api_wave": 61,
+                    "api_wave": 62,
                     "core_real": {
                         "deterministic_proposer": bool(getattr(cfg, "enforce_proposer", False)),
                         # Local attestations ≠ ⅔ peer quorum — do not invent quorum_live.
@@ -5356,7 +5399,7 @@ class RESTHandler(BaseHTTPRequestHandler):
                 self._json({
                     "count": len(events),
                     "events": events,
-                    "api_wave": 61,
+                    "api_wave": 62,
                 })
 
             elif path == "/sync/status":
@@ -6274,6 +6317,19 @@ class RESTHandler(BaseHTTPRequestHandler):
         evm_adapter = self.__class__.evm
 
         try:
+            if path == "/proofpack/commit":
+                try:
+                    from api.proofpack_intake import ProofPackIntakeError, accept_commitment
+
+                    receipt = accept_commitment(body, cfg=cfg, blockchain=bc)
+                    self._json(receipt)
+                except ProofPackIntakeError as exc:
+                    self._error(400, str(exc))
+                except Exception as exc:
+                    logger.warning("proofpack commit intake failed: %s", exc)
+                    self._error(500, f"proofpack commit intake failed: {exc}")
+                return
+
             if path in ("/transactions", "/tx/send"):
                 wallet = self.__class__.wallet
                 result = _handle_send_tx_with_wallet(body, bc, mp, cfg, wallet)
@@ -8795,7 +8851,7 @@ class RESTHandler(BaseHTTPRequestHandler):
                     "reorg_safe": bool(
                         before_root == after_root and harness.get("harness_healthy")
                     ),
-                    "api_wave": 61,
+                    "api_wave": 62,
                 })
 
             elif path == "/testnet/fork-exercise":
@@ -9474,7 +9530,7 @@ def _build_testnet_mesh(p2p, bc, cfg) -> Dict:
         "bootstrap_peers": getattr(cfg, "bootstrap_peers", []),
         "peers": peers,
         "testnet_mode": "3-node" if expected_peers >= 2 else "multi",
-        "api_wave": 61,
+        "api_wave": 62,
     }
 
 
@@ -9535,7 +9591,7 @@ def _build_testnet_fork_status(p2p, bc, cfg, db=None) -> Dict:
         "slash_events_count": len(slash_events),
         "recent_slash_events": slash_events[:5],
         "peers": peers,
-        "api_wave": 61,
+        "api_wave": 62,
     }
 
 
@@ -9600,7 +9656,7 @@ def _build_testnet_fork_exercise(p2p, bc, cfg, db=None, run_reconcile: bool = Fa
         "harness_healthy": bool(harness.get("harness_healthy")),
         "fork_recovered": fork_recovered if run_reconcile else None,
         "needs_recovery": not before.get("consensus_healthy") or before.get("fork_detected"),
-        "api_wave": 61,
+        "api_wave": 62,
     }
 
 
@@ -9889,7 +9945,7 @@ def _build_state_consistency_harness(
         "policy": policy,
         "monitor_quick": quick,
         "peer_timeout_sec": peer_timeout,
-        "api_wave": 61,
+        "api_wave": 62,
     }
 
 
@@ -9965,7 +10021,7 @@ def _build_testnet_validators_status(db, cfg, bc) -> Dict:
         "manifest": manifest_path,
         "manifest_validator_count": manifest_count,
         "validator_index": int(getattr(cfg, "testnet_validator_index", 0) or 0),
-        "api_wave": 61,
+        "api_wave": 62,
     }
 
 
@@ -10061,7 +10117,7 @@ def _build_testnet_multi_node_proof(p2p, bc, cfg, db, consensus_adapter) -> Dict
         "proof_ok": proof_ok,
         "failed_checks": failed_checks,
         "pending_checks": pending_checks,
-        "api_wave": 61,
+        "api_wave": 62,
     }
 
 
@@ -10210,7 +10266,7 @@ def _build_l2_status(handler_cls) -> Dict:
         m.get("persisted") for m in modules.values() if isinstance(m, dict)
     )
     return {
-        "api_wave": 61,
+        "api_wave": 62,
         "l2_persisted": persisted,
         "nft_persisted": nft_persisted,
         "core": {
@@ -10365,7 +10421,7 @@ def _build_testnet_bridge_relayer_proof(cfg, db, bridge) -> Dict:
         proof_ok = proof_ok and bool(rust_health.get("ok"))
 
     return {
-        "api_wave": 61,
+        "api_wave": 62,
         "bridge_enabled": bridge_on,
         "bridge_mode": mode,
         "oracle_hmac_configured": oracle_on,
