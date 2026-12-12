@@ -19,8 +19,11 @@ def test_state_supply_db_only_not_canonical():
 
 
 def test_core_real_engines_and_no_fake_quorum():
+    """ADR 0007-D: report finality_quorum_live from adapter stats — never invent True."""
     http_py = Path("api/http.py").read_text(encoding="utf-8")
-    assert '"finality_quorum_live": False' in http_py
+    # Default local seed is False; live value must come from FinalityView / get_stats.
+    assert "finality_quorum_live = False" in http_py
+    assert 'cstats.get("finality_quorum_live")' in http_py
     assert '"local_attestations_present"' in http_py
     assert '"state_engine": self.__class__.state_engine is not None' in http_py
     assert "finality_engine_missing" in http_py
