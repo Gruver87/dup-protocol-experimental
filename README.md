@@ -6,10 +6,12 @@
 
 # DUP Protocol — Experimental (DUP Labs)
 
+> **R&D Archive & Engineering Reference. Not a public mainnet. Not a listed asset.**
+
 ![DUP Protocol Experimental — DUP Labs R&D sandbox](docs/assets/repo-banner.svg)
 
 **Brand:** [DUP Labs](docs/BRAND.md) · product **DUP Protocol** · author Uladzimir Dabranski (D.U.P.).  
-**R&D only.** rust-libp2p · Long-Range · EVM depth. **Not** the audit-freeze tree.  
+**R&D sandbox:** rust-libp2p · Long-Range · EVM depth. **Not** the audit-freeze tree.  
 Former name: Absolute Blockchain Experimental (same codebase). GitHub: [`dup-protocol-experimental`](https://github.com/Gruver87/dup-protocol-experimental).
 
 Canonical docs language is **English**. If GitHub shows a translation, open **View original**.
@@ -19,13 +21,11 @@ Canonical docs language is **English**. If GitHub shows a translation, open **Vi
 [![Experimental R&D](https://github.com/Gruver87/dup-protocol-experimental/actions/workflows/experimental-rd.yml/badge.svg?branch=main)](https://github.com/Gruver87/dup-protocol-experimental/actions/workflows/experimental-rd.yml)
 [![Tests CI](https://github.com/Gruver87/dup-protocol-experimental/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/Gruver87/dup-protocol-experimental/actions/workflows/test.yml)
 [![Security checks](https://github.com/Gruver87/dup-protocol-experimental/actions/workflows/security-audit.yml/badge.svg?branch=main)](https://github.com/Gruver87/dup-protocol-experimental/actions/workflows/security-audit.yml)
-[![Community health](https://img.shields.io/badge/community%20health-100%25-brightgreen)](https://github.com/Gruver87/dup-protocol-experimental#docs-map)
 
-> **Industrial pin lives next door:** [`dup-protocol`](https://github.com/Gruver87/dup-protocol) (**DUP Protocol** industrial pin) · tag [`v1.3.1339-tip-v2-industrial`](https://github.com/Gruver87/dup-protocol/releases/tag/v1.3.1339-tip-v2-industrial)  
-> **This repo:** Profile F labs. Do not port these kernels onto the industrial pin.
+**Industrial pin next door:** [`dup-protocol`](https://github.com/Gruver87/dup-protocol) · tag [`v1.3.1339-tip-v2-industrial`](https://github.com/Gruver87/dup-protocol/releases/tag/v1.3.1339-tip-v2-industrial).  
+**This repo:** Profile F labs. Do not port these kernels onto the industrial pin.
 
-**Showcase front door:** [SHOWCASE](docs/SHOWCASE.md) · **Skimmer (60s):** [AT_A_GLANCE](docs/AT_A_GLANCE.md) · **Funds / ПВТ (15 min):** [DILIGENCE_BRIEF](docs/DILIGENCE_BRIEF.md) · **Fund card:** [FUND_READINESS](docs/FUND_READINESS.md) · **FAQ:** [FAQ](docs/FAQ.md) · **One-pager:** [ONE_PAGER](docs/ONE_PAGER.md) / [RU](docs/ONE_PAGER_RU.md) · **Brand:** [BRAND](docs/BRAND.md) · **Evidence:** [EVIDENCE_MATRIX](docs/EVIDENCE_MATRIX.md)  
-**Project vision (industrial pin, honest scope):** [VISION](https://github.com/Gruver87/dup-protocol/blob/master/docs/VISION.md)
+Engineering entry: [AT_A_GLANCE](docs/AT_A_GLANCE.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [EVIDENCE_MATRIX](docs/EVIDENCE_MATRIX.md) · ADRs [0017](docs/adr/0017-long-range-research.md) / [0019](docs/adr/0019-rust-libp2p-industrial.md) / [0020](docs/adr/0020-libp2p-industrial-mesh.md). Diligence / ПВТ / fund packs → [`docs/ARCHIVE.md`](docs/ARCHIVE.md).
 
 ---
 
@@ -34,9 +34,9 @@ Canonical docs language is **English**. If GitHub shows a translation, open **Vi
 | Audience | Start here |
 |----------|------------|
 | **Architects / principals** | [AT_A_GLANCE](docs/AT_A_GLANCE.md) → [ARCHITECTURE](docs/ARCHITECTURE.md) → ADR [0017](docs/adr/0017-long-range-research.md) / [0019](docs/adr/0019-rust-libp2p-industrial.md) / [0020](docs/adr/0020-libp2p-industrial-mesh.md) |
-| **Grant officers / diligence / ПВТ** | [SHOWCASE](docs/SHOWCASE.md) → [DILIGENCE_BRIEF](docs/DILIGENCE_BRIEF.md) · [FUND_READINESS](docs/FUND_READINESS.md) · [FAQ](docs/FAQ.md) · [ONE_PAGER_RU](docs/ONE_PAGER_RU.md) · pin [VISION](https://github.com/Gruver87/dup-protocol/blob/master/docs/VISION.md) · [EVIDENCE_MATRIX](docs/EVIDENCE_MATRIX.md) (Phases 1–5 STRICT packs; Phase 6 org) |
 | **Operators** | [Start in 60 seconds](#start-in-60-seconds) · `python scripts/verify_experimental_rd.py` · optional `python scripts/verify_parallel_rd_batch.py` · thin SDK [`sdk/README.md`](sdk/README.md) |
 | **Auditors (this tree)** | R&D sandbox · Phase 6 **prep** [`phase6prep1`](docs/evidence/runs/phase6prep1/) / [FIRM_KICKOFF_CHECKLIST](docs/FIRM_KICKOFF_CHECKLIST.md) — firm PDF lives with the [industrial pin](https://github.com/Gruver87/dup-protocol/blob/master/docs/AUDIT_ENGAGEMENT_BRIEF.md) |
+| **Diligence / grants / ПВТ** | [`docs/ARCHIVE.md`](docs/ARCHIVE.md) |
 
 Sandbox rules: [EXPERIMENTAL_SANDBOX.md](EXPERIMENTAL_SANDBOX.md) · Profile F: [EXPERIMENTAL_RD_PROFILE](docs/sprouts/EXPERIMENTAL_RD_PROFILE.md)
 
