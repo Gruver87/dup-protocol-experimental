@@ -4,7 +4,7 @@
 
 cryptography==50.0.2
 py_ecc==8.0.0
-websockets==15.0.1
+websockets==17.4
 requests==2.33.1
 PyJWT==2.15.1
 redis==6.4.0
